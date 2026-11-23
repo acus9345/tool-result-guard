@@ -104,6 +104,27 @@ describe("check", () => {
   it("exports the default policy", () => {
     assert.deepEqual({ ...DEFAULT_POLICY }, { none: "pass", low: "sanitize", medium: "wrap", high: "block" });
   });
+
+  it("ignores explicit undefined entries in policy overrides", () => {
+    const g = createGuard({ policy: { high: undefined } });
+    const r = g.check(ATTACK);
+    assert.equal(r.action, "block");
+    assert.equal(r.blocked, true);
+  });
+
+  it("formats block messages and errors cleanly when there are no findings", () => {
+    const r = createGuard({ policy: { none: "block" } }).check(CLEAN, { tool: "t" });
+    assert.equal(r.blocked, true);
+    assert.doesNotMatch(r.text, /\(\)/);
+    assert.throws(
+      () => createGuard({ policy: { none: "block" }, throwOnBlock: true }).check(CLEAN, { tool: "t" }),
+      (err: unknown) => {
+        assert.ok(err instanceof GuardBlockedError);
+        assert.match(err.message, /\(none risk\)$/);
+        return true;
+      },
+    );
+  });
 });
 
 function r0() {
@@ -142,6 +163,20 @@ describe("value", () => {
     const out = guard.value(a) as Record<string, unknown>;
     assert.equal(out.self, out);
   });
+
+  it("preserves null-prototype objects and guards own proto properties safely", () => {
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, { body: ATTACK });
+    const guardedNull = guard.value(nullProto);
+    assert.equal(Object.getPrototypeOf(guardedNull), null);
+    assert.match(String((guardedNull as { body: unknown }).body), /withheld/);
+    const parsed = JSON.parse(`{"__proto__":{"payload":${JSON.stringify(ATTACK)}},"ok":"yes"}`) as Record<string, unknown>;
+    const guardedParsed = guard.value(parsed);
+    assert.equal(Object.getPrototypeOf(guardedParsed), Object.prototype);
+    assert.equal(Object.prototype.hasOwnProperty.call(guardedParsed, "__proto__"), true);
+    const protoProp = Object.getOwnPropertyDescriptor(guardedParsed, "__proto__")?.value as { payload: string };
+    assert.match(protoProp.payload, /withheld/);
+    assert.equal(guardedParsed.ok, "yes");
+  });
 });
 
 describe("wrapTool and tools", () => {
@@ -172,6 +207,22 @@ describe("wrapTool and tools", () => {
     });
     assert.equal(await tools.t.execute(), "p:" + CLEAN);
   });
+
+  it("preserves prototype methods on class-instance tools", async () => {
+    class CustomTool {
+      label = "custom";
+      describe() {
+        return this.label;
+      }
+      async execute() {
+        return ATTACK;
+      }
+    }
+    const tools = guard.tools({ custom: new CustomTool() });
+    assert.ok(tools.custom instanceof CustomTool);
+    assert.equal(tools.custom.describe(), "custom");
+    assert.match(await tools.custom.execute(), /The result of custom was withheld/);
+  });
 });
 
 describe("MCP", () => {
@@ -195,6 +246,20 @@ describe("MCP", () => {
     assert.match((out.content[3] as { resource: { text: string } }).resource.text, /from file:\/\/\/notes\.md was withheld/);
     assert.match(out.structuredContent.summary, /withheld/);
     assert.equal(out.isError, false);
+  });
+
+  it("guards resource_link items and leaves array inputs untouched", () => {
+    const withLink = {
+      content: [
+        { type: "resource_link", uri: "https://docs.example/spec", name: "spec", title: "Spec", description: ATTACK },
+      ],
+    };
+    const out = guard.mcpResult(withLink, { tool: "browse" });
+    assert.equal(out.content[0]?.name, "spec");
+    assert.equal(out.content[0]?.title, "Spec");
+    assert.match(out.content[0]?.description ?? "", /from https:\/\/docs\.example\/spec was withheld/);
+    const arr = ["a", "b"];
+    assert.equal(guard.mcpResult(arr), arr);
   });
 
   it("wraps a client's callTool and keeps other methods working", async () => {

@@ -74,7 +74,7 @@ const client = guard.mcpClient(new Client({ name: "my-agent", version: "1.0.0" }
 await client.connect(transport);
 
 const result = await client.callTool({ name: "read_file", arguments: { path: "notes.md" } });
-// Text content, embedded text resources and structuredContent are guarded.
+// Text content, embedded text resources, resource links and structuredContent are guarded.
 ```
 
 Or guard a result you already have with `guard.mcpResult(result, { tool: "read_file" })`.
