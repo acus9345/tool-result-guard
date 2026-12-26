@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `guard.tools()` guards tools made with the OpenAI Agents SDK's `tool()`. They have `invoke` instead of `execute`, so they were returned unguarded without a warning.
+- `guard.tools()` guards every update of a Vercel AI SDK tool that streams from an async generator. Before, the model got an empty object instead of the result.
+- The `redact` action removes every suspicious passage. An attack repeated more than 20 times got through after the 20th.
+
 ## [0.1.0] - 2026-10-29
 
 ### Added

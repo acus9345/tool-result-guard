@@ -97,6 +97,28 @@ export function redact(text: string, findings: readonly Finding[]): string {
   return out;
 }
 
+const MARKER = /\[removed: [\w./-]+\]/g;
+const MAX_PASSES = 25;
+
+/** Redacts until nothing suspicious is left: one scan stops after a fixed number of matches. */
+function redactAll(input: string, first: readonly Finding[], options: ScanOptions | undefined): string {
+  let text = input;
+  let findings = first;
+  for (let pass = 0; findings.length > 0; pass++) {
+    if (pass === MAX_PASSES) {
+      const next = findings.reduce((a, b) => (b.start < a.start ? b : a));
+      return `${text.slice(0, next.start)}[removed: ${next.rule}]`;
+    }
+    text = redact(text, findings);
+    const markers = Array.from(text.matchAll(MARKER), (m) => ({ start: m.index, end: m.index + m[0].length }));
+    findings = scan(text, options).findings.filter((f) => !markers.some((m) => f.start >= m.start && f.end <= m.end));
+  }
+  return text;
+}
+
+const isAsyncIterable = (v: unknown): v is AsyncIterable<unknown> =>
+  typeof (v as AsyncIterable<unknown> | null | undefined)?.[Symbol.asyncIterator] === "function";
+
 export interface Guard {
   /** Scans one string and applies the policy. */
   check(text: string, context?: Context): GuardResult;
@@ -105,8 +127,10 @@ export interface Guard {
   /** Wraps a tool function so everything it returns is guarded. */
   wrapTool<A extends unknown[], R>(fn: (...args: A) => R, context?: Context): (...args: A) => Promise<Awaited<R>>;
   /**
-   * Wraps the `execute` function of every tool in a record, such as Vercel AI SDK
-   * or OpenAI Agents tools. Tools without `execute` are returned unchanged.
+   * Wraps the `execute` function of every tool in a record, such as Vercel AI SDK tools, or
+   * `invoke` for tools made with the OpenAI Agents SDK's `tool()`. Tools that stream their
+   * result (an async generator as `execute`) have every update guarded. Tools with neither
+   * function are returned unchanged.
    */
   tools<T extends Record<string, unknown>>(tools: T): T;
   /** Guards an MCP `CallToolResult`: text content, embedded text resources and `structuredContent`. */
@@ -133,7 +157,7 @@ export function createGuard(options: GuardOptions = {}): Guard {
         out = sanitize(input);
         break;
       case "redact":
-        out = sanitize(redact(input, result.findings));
+        out = sanitize(redactAll(input, result.findings, options.scan));
         break;
       case "wrap":
         out = wrapUntrusted(input, { source: context.source ?? context.tool });
@@ -191,6 +215,25 @@ export function createGuard(options: GuardOptions = {}): Guard {
     return out as T;
   }
 
+  async function* stream(updates: AsyncIterable<unknown>, context: Context): AsyncGenerator<unknown> {
+    for await (const update of updates) yield value(update, context);
+  }
+
+  /** Like `wrapTool`, but a result that streams keeps streaming: the AI SDK checks for that before it awaits. */
+  function wrapMethod(tool: object, method: string, context: Context) {
+    const fn = (tool as Record<string, (...args: unknown[]) => unknown>)[method]!.bind(tool);
+    return (...args: unknown[]): unknown => {
+      let result: unknown;
+      try {
+        result = fn(...args);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      if (isAsyncIterable(result)) return stream(result, context);
+      return Promise.resolve(result).then((r) => value(r, context));
+    };
+  }
+
   const guard: Guard = {
     check,
     value: (v, context) => value(v, context),
@@ -200,9 +243,9 @@ export function createGuard(options: GuardOptions = {}): Guard {
     tools(tools) {
       const out: Record<string, unknown> = {};
       for (const [name, tool] of Object.entries(tools)) {
-        if (tool && typeof tool === "object" && typeof (tool as { execute?: unknown }).execute === "function") {
-          const execute = (tool as { execute: (...args: unknown[]) => unknown }).execute.bind(tool);
-          out[name] = { ...tool, execute: guard.wrapTool(execute, { tool: name }) };
+        const method = ["execute", "invoke"].find((m) => typeof (tool as Record<string, unknown> | null | undefined)?.[m] === "function");
+        if (tool && typeof tool === "object" && method) {
+          out[name] = { ...tool, [method]: wrapMethod(tool, method, { tool: name }) };
         } else {
           out[name] = tool;
         }

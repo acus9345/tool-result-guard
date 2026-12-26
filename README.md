@@ -63,7 +63,7 @@ const result = await generateText({
 });
 ```
 
-`guard.tools()` wraps the `execute` function of each tool and leaves everything else as it is. It works for any record of `{ execute }` objects, such as OpenAI Agents SDK function tools.
+`guard.tools()` wraps the `execute` function of each tool and leaves everything else as it is. It works for any record of `{ execute }` objects, tools that stream updates from an async generator, and function tools made with the OpenAI Agents SDK's `tool()`, which have `invoke` instead.
 
 ### MCP
 
