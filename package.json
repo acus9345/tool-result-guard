@@ -1,6 +1,6 @@
 {
   "name": "tool-result-guard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Middleware that scans tool results, web pages and files for prompt injection before they reach the model, then passes, sanitizes, redacts, fences off or blocks them. Wraps AI SDK tools, MCP clients and plain functions.",
   "keywords": [
     "prompt-injection",
@@ -55,7 +55,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "injection-scan": "^0.1.0"
+    "injection-scan": "^0.1.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

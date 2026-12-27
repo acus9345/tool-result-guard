@@ -2,7 +2,11 @@
 
 All notable changes to this project are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.1] - 2026-12-27
+
+### Changed
+
+- Needs `injection-scan` 0.1.3, which no longer removes visible content that only mentions "hidden" in an attribute, keeps joiners in Persian and Hindi text, and is fast on inputs that took seconds.
 
 ### Fixed
 
@@ -19,4 +23,5 @@ All notable changes to this project are documented here. This project follows [S
 - `onDetect` hook, custom `blockMessage`, `throwOnBlock` with `GuardBlockedError`, and injection-scan options via `scan`.
 - `guardText()` and `redact()` helpers.
 
+[0.1.1]: https://github.com/acus9345/tool-result-guard/releases/tag/v0.1.1
 [0.1.0]: https://github.com/acus9345/tool-result-guard/releases/tag/v0.1.0
